@@ -1,0 +1,32 @@
+[package]
+name = "executer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ab_glyph = "0.2"
+ab_glyph_rasterizer = "0.1"
+libc = "0.2"
+png = { version = "0.18", optional = true }
+wayland-client = "0.31"
+wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
+wayland-protocols-wlr = { version = "0.3", features = ["client"] }
+
+[features]
+apercu = ["dep:png"]
+
+[[bin]]
+name = "executer"
+path = "src/main.rs"
+
+[[bin]]
+name = "executer-apercu"
+path = "src/bin/apercu.rs"
+required-features = ["apercu"]
+
+[profile.release]
+opt-level = 3
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

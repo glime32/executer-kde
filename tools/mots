@@ -1,0 +1,6 @@
+# Mots de la barre : « mot = commande », un par ligne. Les accents et les majuscules ne comptent pas.
+# Ce qu on tape après le mot est ajouté à la commande. Une commande qui commence par « ! » s ouvre dans Konsole.
+notes = kate ~/Documents/notes.txt
+espace = ! df -h
+musique = elisa
+wiki = https://fr.wikipedia.org/
