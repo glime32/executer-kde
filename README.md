@@ -25,8 +25,12 @@ sh tools/installer.sh
 
 You need Rust, Plasma 6 on Wayland and Konsole. Spectacle uses Meta+R to record a region: the script takes that key and leaves it Meta+Shift+R. `sh tools/installer.sh --retirer` puts everything back.
 
+## Sums
+
+`executer --calculs oui` turns them on; they are off at first. Type `2^16`, `150 + 20%`, `3h25 en min` or `12 km/h en m/s`: the result appears after it and Enter copies it. A file or a program with the same name comes first.
+
 ## Your own words
 
 `~/.config/executer/mots` holds shortcuts, one per line: `notes = kate ~/Documents/notes.txt`. A command that starts with `!` opens in Konsole.
 
-`executer --quoi LINE` prints what it would do with a line, without running anything. `cargo test` runs the 27 tests. The frame takes the selection colour of your KDE theme. The interface is in French.
+`executer --quoi LINE` prints what it would do with a line, without running anything. `cargo test` runs the 31 tests. The frame takes the selection colour of your KDE theme. The interface is in French.

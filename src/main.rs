@@ -22,6 +22,7 @@ use wayland_protocols::wp::viewporter::client::{wp_viewport, wp_viewporter};
 use wayland_protocols::xdg::activation::v1::client::{xdg_activation_token_v1, xdg_activation_v1};
 use wayland_protocols_wlr::layer_shell::v1::client::{zwlr_layer_shell_v1, zwlr_layer_surface_v1};
 
+use executer::calc;
 use executer::field::{Field, Move};
 use executer::history::History;
 use executer::journal;
@@ -148,6 +149,9 @@ struct App {
     prefilled: bool,
     words: Words,
     suggestion: Option<String>,
+    calc: bool,
+    /// What the line is worth, when it is a sum: shown after it, and Enter copies it.
+    answer: Option<String>,
     programs: Programs,
 
     sudo: bool,
@@ -184,6 +188,17 @@ struct Pending {
 
 fn millis(since: Instant) -> journal::V {
     (since.elapsed().as_secs_f64() * 1000.0).into()
+}
+
+// kept apart so that it stays vectorised whatever surrounds it
+#[inline(never)]
+fn fade(from: &[u32], to: &mut [u32], factor: u32) {
+    if factor >= 256 {
+        return to.copy_from_slice(from);
+    }
+    for (t, &p) in to.iter_mut().zip(from) {
+        *t = ((p >> 8 & 0x00ff_00ff) * factor & 0xff00_ff00) | ((p & 0x00ff_00ff) * factor >> 8 & 0x00ff_00ff);
+    }
 }
 
 fn ease(t: f32) -> f32 {
@@ -226,6 +241,15 @@ fn receive(offer: &wl_data_offer::WlDataOffer, mime: &str, conn: &Connection) ->
         out.extend_from_slice(&chunk[..n as usize]);
     }
     String::from_utf8(out).ok()
+}
+
+fn to_clipboard(text: &str) -> std::io::Result<()> {
+    Command::new("wl-copy").arg("--").arg(text).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(drop)
+}
+
+// a file or a program with the same name comes first
+fn worth(line: &str, home: &Path, path: &str) -> Option<String> {
+    calc::answer(line).filter(|_| target::understand(line, home, path).is_none())
 }
 
 impl App {
@@ -346,7 +370,11 @@ impl App {
         let Some(free) = self.frames.iter().position(|f| !f.busy) else { return };
         let (dx, dy, opacity) = self.motion(now);
         let tone = self.tone();
-        let ghost = self.ghost().to_string();
+        let ghost = match &self.answer {
+            Some(a) if self.field.text.trim_end().ends_with('=') => format!(" {a}"),
+            Some(a) => format!(" = {a}"),
+            None => self.ghost().to_string(),
+        };
         let scene = Scene {
             text: &self.field.text,
             cursor: self.field.cursor,
@@ -360,15 +388,9 @@ impl App {
 
         let factor = (opacity * 256.0) as u32;
         let memory = self.memory.as_ref().expect("memory");
-        let target = unsafe { memory.map.add(self.frames[free].offset).cast::<u32>() };
-        for (i, &p) in self.canvas.pixels.iter().enumerate() {
-            let faded = if factor >= 256 {
-                p
-            } else {
-                ((p >> 8 & 0x00ff_00ff) * factor & 0xff00_ff00) | ((p & 0x00ff_00ff) * factor >> 8 & 0x00ff_00ff)
-            };
-            unsafe { target.add(i).write(faded) };
-        }
+        let pixels = &self.canvas.pixels;
+        let target = unsafe { std::slice::from_raw_parts_mut(memory.map.add(self.frames[free].offset).cast::<u32>(), pixels.len()) };
+        fade(pixels, target, factor);
         let surface = self.surface.as_ref().expect("surface");
         surface.attach(Some(&self.frames[free].buffer), 0, 0);
         surface.damage_buffer(0, 0, self.canvas.width as i32, self.canvas.height as i32);
@@ -430,6 +452,17 @@ impl App {
             return;
         }
         if typed.eq_ignore_ascii_case("exit") {
+            return self.close();
+        }
+        if let Some(answer) = &self.answer {
+            if let Err(e) = to_clipboard(answer) {
+                journal::erreur("copie_ratee", &[]);
+                self.say(&e.to_string());
+                return self.refuse();
+            }
+            journal::noter("calcul", &[]);
+            self.say(&format!("copie « {answer} »"));
+            self.history.remember(&typed);
             return self.close();
         }
         let typed = target::tidy(&typed, &self.home, &self.path).to_string();
@@ -523,11 +556,16 @@ impl App {
 
     fn copy(&self) {
         if let Some(s) = self.field.selected() {
-            let _ = Command::new("wl-copy").arg("--").arg(s).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).spawn();
+            let _ = to_clipboard(s);
         }
     }
 
     fn refresh_suggestion(&mut self) {
+        self.answer = if self.calc { worth(&self.field.text, &self.home, &self.path) } else { None };
+        if self.answer.is_some() {
+            self.suggestion = None;
+            return;
+        }
         self.suggestion = suggest::suggest(&self.field.text, self.history.lines(), &self.words, &self.home, &self.path, &mut self.programs);
     }
 
@@ -936,16 +974,28 @@ fn history_file(home: &Path) -> PathBuf {
         .join("executer/historique")
 }
 
-fn words_file(home: &Path) -> PathBuf {
+fn config_file(home: &Path, name: &str) -> PathBuf {
     std::env::var_os("XDG_CONFIG_HOME")
         .map(PathBuf::from)
         .filter(|p| p.is_absolute())
         .unwrap_or_else(|| home.join(".config"))
-        .join("executer/mots")
+        .join("executer")
+        .join(name)
+}
+
+// sums are off until this file exists
+fn switch(file: &Path, on: bool) {
+    let done = if on {
+        file.parent().map_or(Ok(()), fs::create_dir_all).and_then(|()| fs::write(file, ""))
+    } else {
+        fs::remove_file(file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
+    };
+    done.unwrap_or_else(|e| fail(&e.to_string()));
+    println!("calculs {}", if on { "allumés" } else { "éteints" });
 }
 
 fn usage() -> ! {
-    fail("usage : executer [--essai ms [--texte t] [--maj] [--faux]] | [--quoi|--ouvrir ligne [--ctrl|--maj]]")
+    fail("usage : executer [--essai ms [--texte t] [--maj] [--faux]] | [--quoi|--ouvrir ligne [--ctrl|--maj]] | [--calculs oui|non]")
 }
 
 fn main() {
@@ -961,6 +1011,7 @@ fn main() {
     let trace = std::env::var_os("EXECUTER_TRACE").is_some();
     std::env::remove_var("EXECUTER_TRACE");
 
+    let calc_file = config_file(&home, "calculs");
     let mut trial = Trial::default();
     let mut args = std::env::args().skip(1);
     let mut only = None;
@@ -976,13 +1027,29 @@ fn main() {
             "--ctrl" => way = Way::Terminal,
             "--faux" => trial.wrong = true,
             "--quoi" | "--ouvrir" => only = Some((a == "--ouvrir", args.next().unwrap_or_else(|| usage()))),
+            "--calculs" => {
+                let on = match args.next().as_deref() {
+                    Some("oui") => true,
+                    Some("non") => false,
+                    _ => usage(),
+                };
+                return switch(&calc_file, on);
+            }
             _ => usage(),
         }
     }
+    let calc = calc_file.exists();
 
-    let words = Words::load(&words_file(&home));
+    let words = Words::load(&config_file(&home, "mots"));
     // the same choices as Enter, without the bar: for tests and scripts
     if let Some((launch, line)) = only {
+        if let Some(answer) = worth(&line, &home, &path).filter(|_| calc) {
+            println!("Calcul({answer:?})");
+            if launch {
+                to_clipboard(&answer).unwrap_or_else(|e| fail(&e.to_string()));
+            }
+            return;
+        }
         let line = words.expand(&line).or_else(|| words.expand(target::cut_ends(&line))).unwrap_or(line);
         let found = target::decide(&line, way, &home, &path);
         println!("{found:?}");
@@ -1043,6 +1110,8 @@ fn main() {
         prefilled: false,
         words,
         suggestion: None,
+        calc,
+        answer: None,
         programs: Programs::default(),
         sudo: false,
         wrong: trial.wrong,

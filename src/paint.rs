@@ -184,26 +184,25 @@ impl Canvas {
 
     /// `src` laid over this canvas, its top-left corner at (x, y).
     pub fn paste(&mut self, src: &Canvas, x: i32, y: i32) {
-        for sy in 0..src.height {
+        // by whole rows: this runs for every frame of the animation
+        let (from, to) = ((-x).max(0) as usize, x.max(0) as usize);
+        if from >= src.width || to >= self.width {
+            return;
+        }
+        let n = (src.width - from).min(self.width - to);
+        for (sy, row) in src.pixels.chunks_exact(src.width).enumerate() {
             let ty = y + sy as i32;
             if ty < 0 || ty as usize >= self.height {
                 continue;
             }
-            for sx in 0..src.width {
-                let tx = x + sx as i32;
-                if tx < 0 || tx as usize >= self.width {
-                    continue;
-                }
-                let p = src.pixels[sy * src.width + sx];
-                let a = p >> 24;
-                let at = ty as usize * self.width + tx as usize;
-                if a == 255 {
-                    self.pixels[at] = p;
-                } else if a > 0 {
-                    let under = self.pixels[at];
-                    let keep = 255 - a;
-                    let mix = |shift: u32| ((p >> shift) & 0xff) + (((under >> shift) & 0xff) * keep + 127) / 255;
-                    self.pixels[at] = mix(24) << 24 | mix(16) << 16 | mix(8) << 8 | mix(0);
+            let at = ty as usize * self.width + to;
+            for (under, &p) in self.pixels[at..at + n].iter_mut().zip(&row[from..from + n]) {
+                let keep = 255 - (p >> 24);
+                if keep == 0 || *under == 0 {
+                    *under = p;
+                } else if keep < 255 {
+                    let mix = |shift: u32| ((p >> shift) & 0xff) + (((*under >> shift) & 0xff) * keep + 127) / 255;
+                    *under = mix(24) << 24 | mix(16) << 16 | mix(8) << 8 | mix(0);
                 }
             }
         }
@@ -243,5 +242,21 @@ mod tests {
         c.paste(&top, 1, 0);
         assert_eq!(c.pixels[1], 0xffff0000);
         assert_eq!(c.pixels[2], 0xff0000ff);
+    }
+
+    #[test]
+    fn paste_is_cut_at_the_edges() {
+        let mut top = Canvas::new(3, 2);
+        top.pixels = vec![0xff000001, 0xff000002, 0xff000003, 0xff000004, 0xff000005, 0xff000006];
+        let mut c = Canvas::new(3, 2);
+        c.paste(&top, -1, 1);
+        assert_eq!(c.pixels, [0, 0, 0, 0xff000002, 0xff000003, 0]);
+        c.clear();
+        c.paste(&top, 2, -1);
+        assert_eq!(c.pixels, [0, 0, 0xff000004, 0, 0, 0]);
+        c.clear();
+        c.paste(&top, 3, 0);
+        c.paste(&top, -3, 0);
+        assert_eq!(c.pixels, [0; 6]);
     }
 }

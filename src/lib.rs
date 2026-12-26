@@ -1,3 +1,4 @@
+pub mod calc;
 pub mod field;
 pub mod history;
 pub mod journal;

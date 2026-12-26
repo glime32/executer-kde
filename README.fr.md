@@ -25,8 +25,12 @@ sh tools/installer.sh
 
 Il faut Rust, Plasma 6 sous Wayland et Konsole. Spectacle se sert de Meta+R pour filmer une zone : le script lui prend cette touche et lui laisse Meta+Maj+R. `sh tools/installer.sh --retirer` remet tout comme avant.
 
+## Calculs
+
+`executer --calculs oui` les allume, ils sont éteints au départ. Taper `2^16`, `150 + 20%`, `3h25 en min` ou `12 km/h en m/s` : le résultat s'affiche à la suite, Entrée le copie. Un fichier ou un programme du même nom passe avant.
+
 ## Ses propres mots
 
 `~/.config/executer/mots` contient des raccourcis, un par ligne : `notes = kate ~/Documents/notes.txt`. Une commande qui commence par `!` s'ouvre dans Konsole.
 
-`executer --quoi LIGNE` dit ce qu'il ferait d'une ligne, sans rien lancer. `cargo test` lance les 27 essais. Le cadre prend la couleur de sélection du thème de KDE.
+`executer --quoi LIGNE` dit ce qu'il ferait d'une ligne, sans rien lancer. `cargo test` lance les 31 essais. Le cadre prend la couleur de sélection du thème de KDE.
