@@ -17,6 +17,8 @@ Meta+R, coller, Entrée.
 
 ## Installer
 
+**Télécharger :** [dernière version](https://github.com/glime32/executer-kde/releases/latest), déjà compilé pour Linux x86-64.
+
 ```sh
 git clone https://github.com/glime32/executer-kde
 cd executer-kde

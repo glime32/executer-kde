@@ -17,6 +17,8 @@ It is written in Rust and draws itself on a Wayland layer-shell surface. Nothing
 
 ## Install
 
+**Download:** [latest release](https://github.com/glime32/executer-kde/releases/latest), built for Linux x86-64.
+
 ```sh
 git clone https://github.com/glime32/executer-kde
 cd executer-kde
